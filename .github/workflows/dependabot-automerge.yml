@@ -17,8 +17,21 @@ jobs:
         with:
           github-token: "${{ secrets.GITHUB_TOKEN }}"
 
+      # The single-value outputs (dependency-type, update-type) report the highest
+      # value in a grouped PR, so one transitive major blocked the whole PR. Check
+      # each dependency instead. Only development and transitive (indirect) dependencies qualify, and a
+      # major on a development dependency needs a human; transitive majors do not.
+      - name: Check whether every update is safe to auto-merge
+        id: safe
+        env:
+          UPDATES: ${{ steps.metadata.outputs.updated-dependencies-json }}
+        run: |
+          if echo "$UPDATES" | jq -e 'length > 0 and all(.[]; .dependencyType == "indirect" or (.dependencyType == "direct:development" and .updateType != "version-update:semver-major"))' > /dev/null; then
+            echo "merge=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Enable auto-merge for non-major dev and transitive updates
-        if: (steps.metadata.outputs.dependency-type == 'direct:development' || steps.metadata.outputs.dependency-type == 'indirect') && steps.metadata.outputs.update-type != 'version-update:semver-major'
+        if: steps.safe.outputs.merge == 'true'
         run: gh pr merge --auto --squash "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
